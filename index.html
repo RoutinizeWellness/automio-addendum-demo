@@ -391,14 +391,22 @@ window.planner=function(){
 /* registre al menú */
 if(!modules.some(m=>m[0]==='planner'))modules.unshift(['planner','Planificador (Gantt)']);
 const prevRender=render;
+const GROUPS=[['Planificador (Gantt)',['planner']],['Planta i taller',['overview','workshop','operations','parts']],['Ordres i materials',['orders','materials','treatments','dispatch']],['Qualitat i enginyeria',['quality','nonconform','technical','changes']],['Resum del responsable',['summary']]];
+const mname2=id=>(modules.find(m=>m[0]===id)||[id,id])[1];
+function navG(){
+  const cur=page==='detail'?'orders':page;
+  document.querySelector('.nav').innerHTML=GROUPS.map(([n,ids],i)=>{const on=ids.includes(cur);return `<button class="${on?'active':''}" ${on?'aria-current="page"':''} onclick="go('${ids[0]}')"><span>${String(i+1).padStart(2,'0')}</span>${n}</button>`}).join('');
+  const g=GROUPS.find(x=>x[1].includes(cur));
+  if(g&&g[1].length>1){const bar=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--line)">${g[1].map(id=>`<button class="btn small ${id===cur?'':'secondary'}" onclick="go('${id}')">${mname2(id)}</button>`).join('')}</div>`;const app=$('#app');app.innerHTML=bar+app.innerHTML}
+}
 render=function(){
-  document.querySelector('.nav').innerHTML=modules.map(([id,name],i)=>`<button class="${page===id||(page==='detail'&&id==='orders')?'active':''}" ${page===id?'aria-current="page"':''} onclick="go('${id}')"><span>${String(i+1).padStart(2,'0')}</span>${name}</button>`).join('');
-  if(page==='planner'){$('#app').innerHTML=planner()+foot();return}
+  if(page==='planner'){$('#app').innerHTML=planner()+foot();navG();return}
   prevRender();
-  document.querySelector('.nav').innerHTML=modules.map(([id,name],i)=>`<button class="${page===id||(page==='detail'&&id==='orders')?'active':''}" onclick="go('${id}')"><span>${String(i+1).padStart(2,'0')}</span>${name}</button>`).join('');
+  navG();
 };
 try{const hs=location.hash;if(/scen=/.test(hs)){const v=hs.match(/scen=([a-z,]*)/)[1];PL.scen={breakdown:/bd/.test(v),absence:/ab/.test(v),urgent:/ur/.test(v)};}if(/bds=/.test(hs)){PL.scen.bds=hs.match(/bds=([A-Z0-9:,]*)/)[1].split(',').filter(Boolean).map(x=>{const t=x.split(':');return{m:t[0],d:+t[1]}})}if(/view=(work|job)/.test(hs))PL.view=hs.match(/view=(work|job)/)[1]}catch(e){}
 page='planner';render();try{const hs=location.hash;if(/modal=excel/.test(hs))plExcel();const m=hs.match(/modal=op:(OF-\d+):(\d)/);if(m)plOp(m[1],+m[2])}catch(e){}
 
+try{const gm=location.hash.match(/go=([a-z]+)/);if(gm)go(gm[1])}catch(e){}
 })();
 </script></body></html>
