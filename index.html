@@ -149,6 +149,7 @@ const mname=id=>(MACH.find(m=>m[0]===id)||[id,id==='EXT'?'Extern':id])[1];
 function scenarioBlocks(scen){
   const bd=[],abs={};
   if(scen.breakdown)bd.push({m:'FD1',from:2*HPD,to:3*HPD,why:'Avaria de mostra'});
+  (scen.bds||[]).forEach(x=>bd.push({m:x.m,from:x.d*HPD,to:(x.d+1)*HPD,why:'Avaria puntual'}));
   if(scen.absence)abs['Marta']=[3];
   return {bd,abs};
 }
@@ -270,6 +271,7 @@ function impact(p,b){
 function alerts(p){
   const a=[];
   if(PL.scen.breakdown)a.push(['Fresadora de dentat 1 avariada dimecres 9','Les operacions de dentat es mouen a la Fresadora 2 (+20% de temps a màquina alternativa, hipòtesi de mostra) o esperen.']);
+  (PL.scen.bds||[]).forEach(x=>a.push(['Avaria puntual: '+mname(x.m)+', '+DNL[x.d],'Les feines d’aquesta màquina passen a l’alternativa de cada feina (+20% de temps, hipòtesi de mostra) o esperen.']));
   if(PL.scen.absence)a.push(['Marta absent dijous 10','És l’única que té dentat i rectificat de dentat al matí: el pla reassigna a Pau (tarda) o espera.']);
   if(PL.scen.urgent)a.push(['Entra OF-209 urgent','Passa davant de la resta; es veu quines ordres es desplacen.']);
   const alt=p.res.flatMap(r=>r.ops.filter(o=>o.alt&&!o.unplanned));
@@ -324,6 +326,52 @@ window.plImport=inp=>{
   }catch(e){toast('No s’ha pogut llegir el CSV: '+e.message)}};
   rd.readAsText(f);
 };
+
+window.plAddBd=()=>{const m=document.getElementById('bdm').value,d=+document.getElementById('bdd').value;PL.scen.bds=PL.scen.bds||[];if(!PL.scen.bds.some(x=>x.m===m&&x.d===d))PL.scen.bds.push({m,d});save();render();toast('Avaria afegida: el pla s’ha recalculat.')};
+window.plRmBd=i=>{PL.scen.bds.splice(i,1);save();render()};
+window.plSheet=k=>{PL.sheet=k;save();render();const e=document.getElementById('sec-excel');if(e)e.scrollIntoView()};
+window.plGo=id=>{const e=document.getElementById(id);if(e)e.scrollIntoView({behavior:'smooth',block:'start'})};
+const chip=(t,c)=>`<span style="display:inline-block;margin:2px 5px 2px 0;padding:2px 8px;border-radius:999px;font-size:12px;line-height:1.5;${c==='red'?'background:#fbe9e5;color:#8f3b2c':c==='green'?'background:#e6f1ec;color:#1d5640':'background:#e4eef3;color:#2b5d73'}">${t}</span>`;
+function bdPanel(){
+  const bds=PL.scen.bds||[];
+  const opts=MACH.map(m=>`<option value="${m[0]}">${m[1]}</option>`).join('');
+  const days=DN.map((d,i)=>CLOSED[i]?'':`<option value="${i}">${DNL[i]}</option>`).join('');
+  return `<div style="padding:4px 20px 18px;border-top:1px solid #e9ede8"><h3 style="margin:14px 0 8px;font-size:14px">Avaries puntuals</h3><div class="actions" style="flex-wrap:wrap;align-items:center"><select id="bdm" class="input">${opts}</select><select id="bdd" class="input">${days}</select><button class="btn small" onclick="plAddBd()">Afegir avaria</button></div>${bds.length?`<div style="margin-top:10px">${bds.map((x,i)=>`<span class="pill red" style="margin-right:6px;display:inline-block">${mname(x.m)} · ${DNL[x.d]} <a href="javascript:plRmBd(${i})" aria-label="Treure l’avaria" style="margin-left:6px;color:inherit">×</a></span>`).join('')}</div>`:'<p class="sub" style="margin-top:8px">Cap avaria puntual afegida. Tria màquina i dia per veure què passa amb el pla.</p>'}</div>`;
+}
+function jobsCard(){
+  const js=PL.jobs.slice().sort((a,b)=>a.due-b.due);
+  const rows=js.map((j,k)=>`<tr><td><b>${k+1}</b></td><td><b>${j.id}</b><br><small>${esc(j.prod)} · ${j.qty} u.</small></td><td>${DNL[j.due]}</td><td>${j.ops.map((o,i)=>o.sup?chip((i+1)+'. '+esc(o.name)+' · extern: '+esc(o.sup)+' ('+o.days+' j)',''):chip((i+1)+'. '+esc(o.name)+' · '+mname(o.m)+(o.alts.length?' <small>(alt.: '+o.alts.map(mname).join(', ')+')</small>':' <small>(sense alternativa)</small>'),'green')).join('')}</td></tr>`).join('');
+  return `<div id="sec-jobs"></div>`+card('Feines: internes i externes, i l’ordre en què s’han de fabricar','Una fila per ordre; a cada fila, les operacions en ordre, la màquina per defecte i les alternatives de cada feina',`<div class="table-wrap"><table class="pl-tbl"><thead><tr><th>Prioritat</th><th>Ordre</th><th>Venciment</th><th>Operacions en ordre de fabricació</th></tr></thead><tbody>${rows}</tbody></table></div>`);
+}
+function workersCard(){
+  const ms=MACH.filter(m=>m[0]!=='BM'||true);
+  const head=`<tr><th>Treballador</th><th>Torn</th>${ms.map(m=>`<th style="font-size:10.5px;line-height:1.2;min-width:62px;white-space:normal">${m[1]}</th>`).join('')}</tr>`;
+  const rows=WORK.map(w=>`<tr><td><b>${w[0]}</b></td><td>${w[1]==='M'?'Matí':'Tarda'}${w[0]==='Marta'&&PL.scen.absence?' '+pill('absent dj 10','red'):''}</td>${ms.map(m=>`<td style="text-align:center">${w[2].includes(m[0])?'<b style="color:#23654d">✓</b>':'<span style="color:#c5ccc6">·</span>'}</td>`).join('')}</tr>`).join('');
+  const cal=DN.map((d,i)=>CLOSED[i]?chip(d+' · festiu','red'):chip(d+' · 2 torns','green')).join('');
+  return `<div id="sec-work"></div>`+card('Treballadors i les seves capacitats','Cada ✓ és una màquina on pot treballar. El pla no posa ningú on no té la capacitat',`<div class="table-wrap"><table class="pl-tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div><div style="padding:6px 20px 18px"><h3 style="margin:10px 0 6px;font-size:14px">Calendari laboral</h3>${cal}</div>`);
+}
+function sheetTable(k){
+  if(k==='jobs'){return `<table class="pl-tbl"><thead><tr><th>of</th><th>producte</th><th>quantitat</th><th>venciment</th><th>ordre</th><th>operacio</th><th>maquina_defecte</th><th>alternatives</th><th>hores</th><th>extern_dies</th><th>proveidor</th></tr></thead><tbody>${PL.jobs.flatMap(j=>j.ops.map((o,i)=>`<tr><td>${j.id}</td><td>${esc(j.prod)}</td><td>${j.qty}</td><td>${DNL[j.due]}</td><td>${i+1}</td><td>${esc(o.name)}</td><td>${o.sup?'EXT':o.m}</td><td>${(o.alts||[]).join('|')}</td><td>${o.h||''}</td><td>${o.days||''}</td><td>${esc(o.sup||'')}</td></tr>`)).slice(0,14).join('')}</tbody></table><p class="sub" style="margin-top:8px">Es mostren les primeres 14 files de ${PL.jobs.reduce((n,j)=>n+j.ops.length,0)}.</p>`}
+  if(k==='mach'){const bds=[...(PL.scen.breakdown?[{m:'FD1',d:2}]:[]),...(PL.scen.bds||[])];return `<table class="pl-tbl"><thead><tr><th>maquina</th><th>tipus</th><th>avaria_dia</th></tr></thead><tbody>${MACH.map(m=>`<tr><td>${m[0]} · ${m[1]}</td><td>${m[2]}</td><td>${bds.filter(x=>x.m===m[0]).map(x=>DNL[x.d]).join(', ')}</td></tr>`).join('')}</tbody></table>`}
+  if(k==='work'){return `<table class="pl-tbl"><thead><tr><th>treballador</th><th>torn</th><th>maquines_on_pot_treballar</th><th>absencies</th></tr></thead><tbody>${WORK.map(w=>`<tr><td>${w[0]}</td><td>${w[1]==='M'?'matí':'tarda'}</td><td>${w[2].join('|')}</td><td>${w[0]==='Marta'&&PL.scen.absence?DNL[3]:''}</td></tr>`).join('')}</tbody></table>`}
+  return `<table class="pl-tbl"><thead><tr><th>dia</th><th>laborable</th><th>torns</th></tr></thead><tbody>${DN.map((d,i)=>`<tr><td>${DNL[i]}</td><td>${CLOSED[i]?'no (festiu)':'sí'}</td><td>${CLOSED[i]?'':'06–14 · 14–22'}</td></tr>`).join('')}</tbody></table>`;
+}
+function excelCard(){
+  const k=PL.sheet||'jobs';const T=[['jobs','Feines'],['mach','Màquines'],['work','Treballadors'],['cal','Calendaris']];
+  return `<div id="sec-excel"></div>`+card('El vostre Excel: tot en un sol lloc','El planificador parteix d’un Excel amb les dades. Aquests són els quatre fulls de la maqueta (fictici) i el que el pla en llegeix',`<div class="pl-tabs" style="padding:0 20px">${T.map(t=>`<button class="${k===t[0]?'on':''}" onclick="plSheet('${t[0]}')">${t[1]}</button>`).join('')}<button onclick="plExcel()">Descarregar o carregar CSV</button></div><div class="table-wrap" style="padding:12px 20px 18px">${sheetTable(k)}</div>`);
+}
+function bernatCard(){
+  const q=(t,w,id,b)=>`<div class="event"><span class="dot"></span><div><b>“${t}”</b><p>${w} <a href="javascript:plGo('${id}')" style="color:#23654d;font-weight:600">${b} →</a></p></div></div>`;
+  return card('El que ens va demanar en Bernat (correu del 26 de novembre)','Cada punt, amb les seves paraules, i on es veu en aquesta pantalla',`<div class="card-body stack">`
+   +q('un Gantt per producció','El pla de producció és un Gantt per màquina, per treballador i per ordre.','sec-gantt','Veure el Gantt')
+   +q('les feines (tan internes com externes i l’ordre en que s’han de fabricar cadascuna)','Operacions pròpies i de proveïdors (tractament tèrmic), numerades en ordre de fabricació; les ordres, per prioritat.','sec-jobs','Veure les feines')
+   +q('la màquina per defecte i les màquines alternatives per cada feina i incloses averies puntuals','Cada operació té la seva màquina per defecte i alternatives; afegeix una avaria puntual i el pla es recalcula.','sec-scen','Provar una avaria')
+   +q('els treballadors i les seves capacitats (en les màquines que poden treballar)','Matriu de qui pot treballar a quina màquina, amb el seu torn i absències.','sec-work','Veure treballadors')
+   +q('els calendaris laborals','Dies laborables, festius (dimarts 8) i dos torns.','sec-work','Veure calendari')
+   +q('a partir d’un excel on tenim totes les dades','Els quatre fulls d’entrada es veuen tal com es llegirien; es pot carregar el full de feines en CSV.','sec-excel','Veure l’Excel')
+   +q('un projecte a mida','Aquesta pantalla és una maqueta amb dades inventades per ensenyar-ho; el real es construiria sobre el vostre Excel i les vostres regles.','sec-excel','Què caldria del vostre Excel')
+   +`</div>`);
+}
 window.planner=function(){
   css();
   const p=plan(PL.jobs,PL.scen,PL.pins),b=baseline(),s=stat(p),sb=stat(b);
@@ -333,10 +381,11 @@ window.planner=function(){
   return title('Planificació','Planificador de producció',
    'Feines internes i externes amb el seu ordre, màquina per defecte i alternatives, avaries, treballadors i capacitats, i calendaris laborals. El pla es recalcula en canviar qualsevol dada.',
    `<button class="btn secondary" onclick="plExcel()">Dades d’entrada (Excel)</button>${pins?`<button class="btn secondary" onclick="plClearPins()">Treure ${pins} màquina${pins>1?'es forçades':' forçada'}</button>`:''}`)
-  +`<div class="pl-cols">${metric('Ordres en termini',s.ok+s.tight,s.tight?s.tight+' amb marge de menys d’una jornada':'de '+p.res.length,s.late?'':'good')}${metric('Ordres en retard',s.late,s.late?'segons el pla actual':'cap amb el pla actual',s.late?'bad':'')}${metric('Ocupació de màquines',s.util+'%','mitjana sobre l’horitzó de 12 dies laborables')}${metric('En màquina alternativa',s.alt,'operacions que no van a la màquina per defecte')}</div>`
-  +card('Què passa si…','Activa un imprevist i mira com es replanifica tot el taller',`<div class="pl-scen">${sc('breakdown','Avaria de la Fresadora de dentat 1','Dimecres 9, tot el dia')}${sc('absence','Absència de Marta','Dijous 10, torn de matí')}${sc('urgent','Entra una ordre urgent','OF-209, venciment dijous 10')}</div>`)
-  +card('Pla de producció','Dl 7 – Dt 22 des · dos torns (06–14 i 14–22) · dimarts 8 festiu · clica una barra per veure-la o canviar-ne la màquina',ganttHTML(p)+`<div class="pl-key"><span><i class="pl-sw" style="background:#23654d"></i>Operació interna (un color per ordre)</span><span><i class="pl-sw ext" style="background:#3f7f9a;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 4px,transparent 4px 8px)"></i>Operació externa (proveïdor)</span><span><i class="pl-sw" style="background:#fff;outline:2px solid #e0b24b;outline-offset:-2px"></i>Màquina alternativa</span><span><i class="pl-sw" style="background:repeating-linear-gradient(135deg,#b45643,#b45643 3px,#d98a79 3px,#d98a79 6px)"></i>Avaria</span><span><i class="pl-sw" style="border-left:2px dashed #b45643;width:0;height:12px"></i>Venciment (vista per ordre)</span></div>`,`<div class="pl-tabs">${tabs}</div>`)
+  +bernatCard()+`<div class="pl-cols">${metric('Ordres en termini',s.ok+s.tight,s.tight?s.tight+' amb marge de menys d’una jornada':'de '+p.res.length,s.late?'':'good')}${metric('Ordres en retard',s.late,s.late?'segons el pla actual':'cap amb el pla actual',s.late?'bad':'')}${metric('Ocupació de màquines',s.util+'%','mitjana sobre l’horitzó de 12 dies laborables')}${metric('En màquina alternativa',s.alt,'operacions que no van a la màquina per defecte')}</div>`
+  +`<div id="sec-scen"></div>`+card('Què passa si…','Activa un imprevist i mira com es replanifica tot el taller',`<div class="pl-scen">${sc('breakdown','Avaria de la Fresadora de dentat 1','Dimecres 9, tot el dia')}${sc('absence','Absència de Marta','Dijous 10, torn de matí')}${sc('urgent','Entra una ordre urgent','OF-209, venciment dijous 10')}</div>`+bdPanel())
+  +`<div id="sec-gantt"></div>`+card('Pla de producció','Dl 7 – Dt 22 des · dos torns (06–14 i 14–22) · dimarts 8 festiu · clica una barra per veure-la o canviar-ne la màquina',ganttHTML(p)+`<div class="pl-key"><span><i class="pl-sw" style="background:#23654d"></i>Operació interna (un color per ordre)</span><span><i class="pl-sw ext" style="background:#3f7f9a;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 4px,transparent 4px 8px)"></i>Operació externa (proveïdor)</span><span><i class="pl-sw" style="background:#fff;outline:2px solid #e0b24b;outline-offset:-2px"></i>Màquina alternativa</span><span><i class="pl-sw" style="background:repeating-linear-gradient(135deg,#b45643,#b45643 3px,#d98a79 3px,#d98a79 6px)"></i>Avaria</span><span><i class="pl-sw" style="border-left:2px dashed #b45643;width:0;height:12px"></i>Venciment (vista per ordre)</span></div>`,`<div class="pl-tabs">${tabs}</div>`)
   +`<div class="grid equal" style="margin-top:18px">`+card('Impacte sobre les ordres','Comparat amb el pla base sense imprevistos',impact(p,b))+card('Avisos del planificador','Què ha canviat i per què',`<div class="card-body stack">${alerts(p)}</div>`)+`</div>`
+  +jobsCard()+workersCard()+excelCard()
   +`<p class="sub" style="margin:14px 2px 0">Hipòtesis de la maqueta: una màquina alternativa triga un 20% més; una operació interna ocupa una màquina i un treballador qualificat a cada hora; les operacions externes no ocupen màquina pròpia. Dades i noms fictius; no hi ha cap connexió amb l’ERP ni amb el vostre Excel real.</p>`;
 };
 /* registre al menú */
@@ -348,7 +397,7 @@ render=function(){
   prevRender();
   document.querySelector('.nav').innerHTML=modules.map(([id,name],i)=>`<button class="${page===id||(page==='detail'&&id==='orders')?'active':''}" onclick="go('${id}')"><span>${String(i+1).padStart(2,'0')}</span>${name}</button>`).join('');
 };
-try{const hs=location.hash;if(/scen=/.test(hs)){const v=hs.match(/scen=([a-z,]*)/)[1];PL.scen={breakdown:/bd/.test(v),absence:/ab/.test(v),urgent:/ur/.test(v)};}if(/view=(work|job)/.test(hs))PL.view=hs.match(/view=(work|job)/)[1]}catch(e){}
+try{const hs=location.hash;if(/scen=/.test(hs)){const v=hs.match(/scen=([a-z,]*)/)[1];PL.scen={breakdown:/bd/.test(v),absence:/ab/.test(v),urgent:/ur/.test(v)};}if(/bds=/.test(hs)){PL.scen.bds=hs.match(/bds=([A-Z0-9:,]*)/)[1].split(',').filter(Boolean).map(x=>{const t=x.split(':');return{m:t[0],d:+t[1]}})}if(/view=(work|job)/.test(hs))PL.view=hs.match(/view=(work|job)/)[1]}catch(e){}
 page='planner';render();try{const hs=location.hash;if(/modal=excel/.test(hs))plExcel();const m=hs.match(/modal=op:(OF-\d+):(\d)/);if(m)plOp(m[1],+m[2])}catch(e){}
 
 })();
