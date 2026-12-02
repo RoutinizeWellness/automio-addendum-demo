@@ -112,4 +112,244 @@ const v3Orders=orders;orders=function(){return v3Orders().replace('6 ordres · e
 const v3Render=render;render=function(){document.querySelector('.nav').innerHTML=modules.map(([id,name],i)=>`<button class="${page===id||(page==='detail'&&id==='orders')?'active':''}" onclick="go('${id}')"><span>${String(i+1).padStart(2,'0')}</span>${name}</button>`).join('');let f={overview,orders,detail,workshop,parts,treatments,quality,technical,operations,materials,nonconform,changes,dispatch,summary:summaryPage};$('#app').innerHTML=f[page]()+foot()};
 const v3Reset=resetDemo;resetDemo=function(){state=defaults();state.v4=v4default();baseOrders.forEach(o=>{state.quality[o.id]??={drawing:false,dim:false,certificate:false};state.treatments[o.treatment]??={status:'No aplicable',return:'Sense confirmar',note:'Ruta a revisar segons família.'}});persist();closeModal();page='overview';render();toast('Dades inicials de mostra recuperades.')};render();
 
+
+/* v5: Planificador de producció (Gantt) per màquines, treballadors i calendari. Dades fictícies, només en aquest navegador. */
+(function(){
+const PK='addendum-planner-v1', PX=9, HPD=16, ROWH=36;
+const DN=['Dl 7','Dt 8','Dc 9','Dj 10','Dv 11','Dl 14','Dt 15','Dc 16','Dj 17','Dv 18','Dl 21','Dt 22'];
+const DNL=['dilluns 7','dimarts 8','dimecres 9','dijous 10','divendres 11','dilluns 14','dimarts 15','dimecres 16','dijous 17','divendres 18','dilluns 21','dimarts 22'];
+const CLOSED={1:'Festiu (8 des)'};
+const NH=DN.length*HPD;
+const MACH=[['TO1','Torn CNC 1','Torneig'],['TO2','Torn CNC 2','Torneig'],['FD1','Fresadora de dentat 1','Dentat'],['FD2','Fresadora de dentat 2','Dentat'],['MO','Mortasadora','Dentat'],['CM5','Centre mecanitzat 5 eixos','Fresat'],['RD','Rectificadora de dentat','Rectificat'],['RC','Rectificadora cilíndrica','Rectificat'],['BM','Banc de muntatge','Muntatge'],['CB','Banc de control','Control']];
+const WORK=[['Jordi','M',['TO1','TO2','CM5']],['Pau','T',['TO1','TO2','FD1','FD2']],['Marta','M',['FD1','FD2','MO','RD']],['Oriol','T',['CM5','MO','RC']],['Núria','M',['RD','RC','CB']],['Laia','T',['CB','BM','RD','RC']],['Anna','M',['BM','CB','FD2']]];
+const ALT_FACTOR=1.2;
+const OP=(n,m,alts,h)=>({name:n,m,alts,h:Math.round(h*1.6)});
+const EXT=(n,sup,d)=>({name:n,m:'EXT',alts:[],h:0,days:d,sup});
+const JOBS0=[
+ {id:'OF-201',prod:'Engranatge helicoidal Z42',qty:24,due:4,ops:[OP('Torneig','TO1',['TO2'],6),OP('Tallat de dents','FD1',['FD2'],9),EXT('Tractament tèrmic','Tractaments Vallès',3),OP('Rectificat de dentat','RD',['RC'],5),OP('Control final','CB',[],2)]},
+ {id:'OF-202',prod:'Eix mecanitzat',qty:12,due:3,ops:[OP('Torneig','TO2',['TO1'],7),OP('Fresat de claveter','CM5',[],4),OP('Rectificat','RC',['RD'],6),OP('Control final','CB',[],1)]},
+ {id:'OF-203',prod:'Engranatge recte Z30',qty:60,due:6,ops:[OP('Torneig','TO1',['TO2'],8),OP('Tallat de dents','FD2',['FD1'],12),EXT('Tractament tèrmic','Tractaments Vallès',2),OP('Rectificat','RD',['RC'],6),OP('Control final','CB',[],2)]},
+ {id:'OF-204',prod:'Corona de dentat interior',qty:18,due:7,ops:[OP('Torneig','TO2',['TO1'],6),OP('Mortasat','MO',[],10),EXT('Tractament tèrmic','Tractaments Vallès',3),OP('Rectificat','RC',['RD'],5),OP('Control final','CB',[],2)]},
+ {id:'OF-205',prod:'Prototip engranatge cònic',qty:6,due:5,ops:[OP('Mecanitzat 5 eixos','CM5',['TO1'],8),OP('Tallat de dents','FD1',['FD2'],6),OP('Rectificat de dentat','RD',['RC'],4),OP('Control de mostra','CB',[],3)]},
+ {id:'OF-206',prod:'Conjunt de transmissió',qty:2,due:9,ops:[OP('Mecanitzat de peces','TO1',['TO2'],5),OP('Rectificat','RC',['RD'],4),OP('Muntatge','BM',[],8),OP('Verificació','CB',[],2)]},
+ {id:'OF-207',prod:'Engranatge cilíndric Z36',qty:40,due:8,ops:[OP('Torneig','TO1',['TO2'],6),OP('Tallat de dents','FD2',['FD1'],10),EXT('Tractament tèrmic','Tractaments Vallès',2),OP('Rectificat','RD',['RC'],5),OP('Control final','CB',[],2)]},
+ {id:'OF-208',prod:'Pinyó d’atac',qty:30,due:9,ops:[OP('Torneig','TO2',['TO1'],4),OP('Tallat de dents','FD1',['FD2'],5),EXT('Tractament tèrmic','Tractaments Vallès',2),OP('Rectificat','RC',['RD'],4),OP('Control final','CB',[],2)]}
+];
+const URGENT={id:'OF-209',prod:'Peça urgent de substitució (client)',qty:4,due:3,urgent:true,ops:[OP('Torneig','TO1',['TO2'],3),OP('Tallat de dents','FD1',['FD2'],4),OP('Control final','CB',[],1)]};
+const calib=()=>{const jobs=JSON.parse(JSON.stringify(JOBS0));jobs.forEach(j=>j.pr=j.due);const b=plan(jobs,{breakdown:false,absence:false,urgent:false},{});const mg={'OF-201':1,'OF-202':1,'OF-203':2,'OF-204':1,'OF-205':0,'OF-206':2,'OF-207':1,'OF-208':1};b.res.forEach(r=>{const j=jobs.find(x=>x.id===r.job.id);j.due=Math.min(11,Math.floor(((r.end||NH)-1)/HPD)+(mg[j.id]||1))});return jobs};
+const dflt=()=>({jobs:calib(),scen:{breakdown:false,absence:false,urgent:false},pins:{},view:'mach',src:'mostra'});
+let PL;
+const save=()=>{try{localStorage.setItem(PK,JSON.stringify(PL))}catch(e){}};
+const isOpen=h=>!CLOSED[Math.floor(h/HPD)];
+const shiftOf=h=>(h%HPD)<8?'M':'T';
+const clock=h=>String(6+(h%HPD)).padStart(2,'0')+':00';
+const lbl=h=>DN[Math.min(DN.length-1,Math.floor(h/HPD))]+' '+clock(h>=NH?NH-1:h);
+const lblEnd=h=>{const x=h-1;return DN[Math.floor(x/HPD)]+' '+String(6+(x%HPD)+1).padStart(2,'0')+':00'};
+const mname=id=>(MACH.find(m=>m[0]===id)||[id,id==='EXT'?'Extern':id])[1];
+function scenarioBlocks(scen){
+  const bd=[],abs={};
+  if(scen.breakdown)bd.push({m:'FD1',from:2*HPD,to:3*HPD,why:'Avaria de mostra'});
+  if(scen.absence)abs['Marta']=[3];
+  return {bd,abs};
+}
+function plan(jobsIn,scen,pins){
+  const jobs=JSON.parse(JSON.stringify(jobsIn)); if(scen.urgent)jobs.push(JSON.parse(JSON.stringify(URGENT)));
+  const {bd,abs}=scenarioBlocks(scen);
+  const busyM={},busyW={};MACH.forEach(m=>busyM[m[0]]=new Set());WORK.forEach(w=>busyW[w[0]]=new Set());
+  const blocked={};bd.forEach(b=>{blocked[b.m]=blocked[b.m]||new Set();for(let h=b.from;h<b.to;h++)blocked[b.m].add(h)});
+  const wAvail=(w,h)=>w[1]===shiftOf(h)&&!(abs[w[0]]||[]).includes(Math.floor(h/HPD))&&!busyW[w[0]].has(h);
+  const load={};WORK.forEach(w=>load[w[0]]=0);
+  const trial=(mid,dur,from)=>{
+    const hrs=[],who=[];
+    for(let h=from;h<NH&&hrs.length<dur;h++){
+      if(!isOpen(h)||busyM[mid].has(h)||(blocked[mid]&&blocked[mid].has(h)))continue;
+      const c=WORK.filter(w=>w[2].includes(mid)&&wAvail(w,h)).sort((a,b)=>load[a[0]]-load[b[0]])[0];
+      if(!c)continue;hrs.push(h);who.push(c[0]);
+    }
+    return hrs.length===dur?{hrs,who}:null;
+  };
+  const order=[...jobs].sort((a,b)=>(b.urgent?1:0)-(a.urgent?1:0)||(a.pr??a.due)-(b.pr??b.due));
+  const res=[];
+  order.forEach(job=>{
+    let t=0;const ops=[];let fail=false;
+    job.ops.forEach((op,i)=>{
+      if(fail){ops.push({job:job.id,i,op,unplanned:true});return}
+      if(op.m==='EXT'){
+        let n=0,h=t;const hrs=[];
+        while(h<NH&&n<op.days*HPD){if(isOpen(h)){hrs.push(h);n++}h++}
+        if(n<op.days*HPD){fail=true;ops.push({job:job.id,i,op,unplanned:true});return}
+        ops.push({job:job.id,i,op,mid:'EXT',hrs,who:[],ext:true});t=hrs[hrs.length-1]+1;return;
+      }
+      const key=job.id+':'+i;const pin=pins[key];
+      const cands=[op.m,...op.alts].filter(m=>!pin||m===pin);
+      let best=null;
+      cands.forEach((m,ci)=>{
+        const dur=ci===0&&!pin?op.h:(m===op.m?op.h:Math.ceil(op.h*ALT_FACTOR));
+        const r=trial(m,dur,t);if(!r)return;
+        const end=r.hrs[r.hrs.length-1]+1;
+        const alt=m!==op.m;
+        if(!best||end+(alt&&!pin?4:0)<best.end+(best.alt&&!pin?4:0)||(!best.r))best={m,r,end,alt,dur};
+      });
+      if(best&&!pin&&best.alt){const d=trial(op.m,op.h,t);if(d){const de=d.hrs[d.hrs.length-1]+1;if(de-best.end<4)best={m:op.m,r:d,end:de,alt:false,dur:op.h}}}
+      if(!best){fail=true;ops.push({job:job.id,i,op,unplanned:true});return}
+      best.r.hrs.forEach((h,k)=>{busyM[best.m].add(h);busyW[best.r.who[k]].add(h);load[best.r.who[k]]++});
+      ops.push({job:job.id,i,op,mid:best.m,hrs:best.r.hrs,who:best.r.who,alt:best.alt,dur:best.dur,pinned:!!pin});
+      t=best.end;
+    });
+    const done=ops.every(o=>!o.unplanned);
+    const end=done?Math.max(...ops.map(o=>o.hrs[o.hrs.length-1]+1)):null;
+    res.push({job,ops,end,done,dueH:(job.due+1)*HPD});
+  });
+  return {res,bd,abs,busyM,busyW};
+}
+const segs=hrs=>{const s=[];hrs.forEach(h=>{const l=s[s.length-1];if(l&&l[1]===h)l[1]=h+1;else s.push([h,h+1])});return s};
+const palette=['#23654d','#3f7f9a','#926b2d','#7a5c8f','#b45643','#4d7a3a','#5b6f9c','#8a6a4c','#2f7d7a'];
+const colorOf=id=>{const idx=[...JOBS0.map(j=>j.id),'OF-209'].indexOf(id);return palette[(idx<0?PL.jobs.findIndex(j=>j.id===id):idx)%palette.length]};
+try{PL=JSON.parse(localStorage.getItem(PK))}catch(e){} if(!PL||!PL.jobs)PL=dflt();
+function css(){
+  if(document.getElementById('pl-css'))return;
+  const s=document.createElement('style');s.id='pl-css';
+  s.textContent=`.pl-wrap{overflow:auto;border-top:1px solid #e9ede8}.pl-grid{position:relative;min-width:${170+NH*PX}px}.pl-row{display:flex;height:${ROWH}px;border-bottom:1px solid #eef1ed}.pl-lab{flex:0 0 170px;padding:0 12px;display:flex;flex-direction:column;justify-content:center;background:white;position:sticky;left:0;z-index:3;border-right:1px solid #e0e6e1;font-size:11px}.pl-lab small{color:#718077;font-size:9px}.pl-lane{position:relative;flex:0 0 ${NH*PX}px}.pl-head .pl-lane{background:#fafbf9}.pl-day{position:absolute;top:0;height:100%;border-left:1px solid #e0e6e1;font-size:10px;padding:4px 6px;color:#5a6b60;font-weight:bold}.pl-day i{display:block;font-style:normal;font-weight:normal;font-size:9px;color:#8a958d}.pl-closed{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,#f3f1ea,#f3f1ea 6px,#ece9df 6px,#ece9df 12px);z-index:0}.pl-bar{position:absolute;top:5px;height:${ROWH-10}px;border-radius:3px;color:white;font-size:9px;line-height:${ROWH-10}px;padding:0 4px;overflow:hidden;white-space:nowrap;cursor:pointer;z-index:2;border:0;text-align:left}.pl-bar:hover{filter:brightness(1.12)}.pl-bar.ext{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.25) 0 5px,transparent 5px 10px)}.pl-bar.alt{outline:2px solid #e0b24b;outline-offset:-2px}.pl-bar.bd{background:repeating-linear-gradient(135deg,#b45643,#b45643 5px,#d98a79 5px,#d98a79 10px);cursor:default}.pl-bar.ab{background:repeating-linear-gradient(135deg,#8d8d8d,#8d8d8d 5px,#b5b5b5 5px,#b5b5b5 10px);cursor:default}.pl-due{position:absolute;top:2px;bottom:2px;width:0;border-left:2px dashed #b45643;z-index:1}.pl-key{display:flex;gap:16px;flex-wrap:wrap;padding:10px 20px;font-size:10px;color:#5a6b60;border-top:1px solid #e9ede8;align-items:center}.pl-key span{display:inline-flex;gap:6px;align-items:center}.pl-sw{width:14px;height:10px;border-radius:2px;display:inline-block}.pl-tabs{display:flex;gap:6px}.pl-tabs button{border:1px solid #dbe5dd;background:white;border-radius:4px;padding:6px 10px;font-size:10px;color:#43634e}.pl-tabs button.on{background:#23654d;color:white;border-color:#23654d}.pl-scen{display:flex;gap:10px;flex-wrap:wrap;padding:14px 20px}.pl-scen button{border:1px solid #dbe5dd;background:white;border-radius:4px;padding:9px 12px;font-size:11px;color:#26372f;text-align:left}.pl-scen button.on{background:#fcf0eb;border-color:#d98a79}.pl-scen button b{display:block;font-size:11px}.pl-scen button small{color:#718077;font-size:10px}.pl-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:18px}@media(max-width:1100px){.pl-cols{grid-template-columns:repeat(2,minmax(0,1fr))}}.pl-tbl{width:100%;border-collapse:collapse;font-size:11px}.pl-tbl th{text-align:left;font-size:9px;letter-spacing:.8px;color:#718077;text-transform:uppercase;padding:9px 12px;border-bottom:1px solid #e9ede8}.pl-tbl td{padding:9px 12px;border-bottom:1px solid #f0f3ef;vertical-align:top}.pl-xl{width:100%;border-collapse:collapse;font-size:10px;margin:6px 0 14px}.pl-xl th{background:#eaf3ec;color:#235a42;text-align:left;padding:5px 8px;border:1px solid #cfe0d3}.pl-xl td{padding:5px 8px;border:1px solid #e0e6e1}`;
+  document.head.appendChild(s);
+}
+function stat(p){
+  let late=0,tight=0,ok=0;p.res.forEach(r=>{if(!r.done||r.end>r.dueH)late++;else if(r.dueH-r.end<8)tight++;else ok++});
+  let used=0,cap=0;MACH.forEach(m=>{if(m[0]==='BM')return;used+=p.busyM[m[0]].size});
+  const open=[...Array(NH).keys()].filter(isOpen).length;cap=open*(MACH.length-0);
+  const alt=p.res.reduce((a,r)=>a+r.ops.filter(o=>o.alt).length,0);
+  return {late,tight,ok,util:Math.round(100*used/(open*(MACH.length-1))),alt};
+}
+function baseline(){return plan(PL.jobs,{breakdown:false,absence:false,urgent:false},{})}
+function headRow(){
+  let d='';DN.forEach((n,i)=>{d+=`<div class="pl-day" style="left:${i*HPD*PX}px;width:${HPD*PX}px">${n}<i>${CLOSED[i]||'06:00 · 22:00'}</i></div>`});
+  return `<div class="pl-row pl-head" style="height:42px"><div class="pl-lab"><b>${PL.view==='mach'?'Màquina':PL.view==='work'?'Treballador':'Ordre'}</b></div><div class="pl-lane">${d}</div></div>`;
+}
+function closedLayer(){return Object.keys(CLOSED).map(i=>`<div class="pl-closed" style="left:${i*HPD*PX}px;width:${HPD*PX}px"></div>`).join('')}
+function bar(o,h0,h1,text,cls,tip,click){
+  return `<button class="pl-bar ${cls}" style="left:${h0*PX}px;width:${Math.max(3,(h1-h0)*PX-1)}px;background-color:${cls.includes('bd')||cls.includes('ab')?'':colorOf(o.job)}" title="${esc(tip)}" ${click?`onclick="plOp('${o.job}',${o.i})"`:'disabled'}>${esc(text)}</button>`;
+}
+function ganttHTML(p){
+  const rows=[];const view=PL.view;
+  const tip=o=>`${o.job} · ${o.op.name} · ${mname(o.mid)} · ${lbl(o.hrs[0])} → ${lblEnd(o.hrs[o.hrs.length-1]+1)}`;
+  if(view==='mach'){
+    MACH.forEach(m=>{
+      let inner=closedLayer();
+      p.bd.filter(b=>b.m===m[0]).forEach(b=>{inner+=bar({job:''},b.from,b.to,'AVARIA','bd','Avaria de mostra · tot el dia',false)});
+      p.res.forEach(r=>r.ops.filter(o=>!o.unplanned&&o.mid===m[0]).forEach(o=>segs(o.hrs).forEach((s,k)=>{inner+=bar(o,s[0],s[1],k===0?o.job.slice(3)+' · '+o.op.name:'','' +(o.alt?'alt':''),tip(o),true)})));
+      rows.push(`<div class="pl-row"><div class="pl-lab"><b>${m[1]}</b><small>${m[2]}</small></div><div class="pl-lane">${inner}</div></div>`);
+    });
+    p.res.forEach(r=>r.ops.filter(o=>o.ext).forEach(o=>{let inner=closedLayer();const f=o.hrs[0],l=o.hrs[o.hrs.length-1]+1;inner+=bar(o,f,l,o.job.slice(3)+' · '+o.op.name,'ext',`${o.job} · ${o.op.name} · ${o.op.sup} · ${o.op.days} jornades`,true);rows.push(`<div class="pl-row"><div class="pl-lab"><b>${o.op.sup}</b><small>${o.job} · extern</small></div><div class="pl-lane">${inner}</div></div>`)}));
+  } else if(view==='work'){
+    WORK.forEach(w=>{
+      let inner=closedLayer();(p.abs[w[0]]||[]).forEach(d=>{inner+=bar({job:''},d*HPD,d*HPD+HPD,'ABSÈNCIA','ab','Absència de mostra',false)});
+      p.res.forEach(r=>r.ops.filter(o=>!o.unplanned&&!o.ext).forEach(o=>{const hs=o.hrs.filter((h,k)=>o.who[k]===w[0]);segs(hs).forEach((s,k)=>{inner+=bar(o,s[0],s[1],k===0?o.job.slice(3)+' · '+mname(o.mid):'','',tip(o)+' · '+w[0],true)})}));
+      rows.push(`<div class="pl-row"><div class="pl-lab"><b>${w[0]}</b><small>Torn ${w[1]==='M'?'matí 06–14':'tarda 14–22'} · ${w[2].join(', ')}</small></div><div class="pl-lane">${inner}</div></div>`);
+    });
+  } else {
+    p.res.slice().sort((a,b)=>a.job.id.localeCompare(b.job.id)).forEach(r=>{
+      let inner=closedLayer();inner+=`<div class="pl-due" style="left:${r.dueH*PX}px" title="Venciment ${DNL[r.job.due]}"></div>`;
+      r.ops.filter(o=>!o.unplanned).forEach(o=>segs(o.hrs).forEach((s,k)=>{inner+=bar(o,s[0],s[1],k===0?o.op.name:'',(o.ext?'ext ':'')+(o.alt?'alt':''),tip(o),true)}));
+      rows.push(`<div class="pl-row"><div class="pl-lab"><b>${r.job.id}${r.job.urgent?' · urgent':''}</b><small>${esc(r.job.prod)} · ${r.job.qty} u.</small></div><div class="pl-lane">${inner}</div></div>`);
+    });
+  }
+  return `<div class="pl-wrap"><div class="pl-grid">${headRow()}${rows.join('')}</div></div>`;
+}
+function statusBadge(r,b){
+  if(!r.done)return pill('No cap a l’horitzó','red');
+  if(r.end>r.dueH)return pill('Tard · +'+((r.end-r.dueH)/HPD).toFixed(1).replace('.',',')+' jornades','red');
+  if(r.dueH-r.end<8)return pill('Ajustat','amber');
+  return pill('En termini','green');
+}
+function impact(p,b){
+  const bm={};b.res.forEach(r=>bm[r.job.id]=r);
+  return `<div class="table-wrap"><table class="pl-tbl"><thead><tr><th>Ordre</th><th>Producte</th><th>Venciment</th><th>Acaba</th><th>Estat</th><th>Respecte al pla base</th></tr></thead><tbody>${p.res.slice().sort((x,y)=>x.job.due-y.job.due).map(r=>{
+    const o=bm[r.job.id];let d='Nova ordre';
+    if(o&&o.done&&r.done){const dh=r.end-o.end;d=dh===0?'Sense canvi':(dh>0?'+':'−')+(Math.abs(dh)/HPD).toFixed(1).replace('.',',')+' jornades'}
+    return `<tr><td><b>${r.job.id}</b>${r.job.urgent?' '+pill('urgent','amber'):''}</td><td>${esc(r.job.prod)} · ${r.job.qty} u.</td><td>${DNL[r.job.due]}</td><td>${r.done?lblEnd(r.end):'—'}</td><td>${statusBadge(r)}</td><td>${d}</td></tr>`}).join('')}</tbody></table></div>`;
+}
+function alerts(p){
+  const a=[];
+  if(PL.scen.breakdown)a.push(['Fresadora de dentat 1 avariada dimecres 9','Les operacions de dentat es mouen a la Fresadora 2 (+20% de temps a màquina alternativa, hipòtesi de mostra) o esperen.']);
+  if(PL.scen.absence)a.push(['Marta absent dijous 10','És l’única que té dentat i rectificat de dentat al matí: el pla reassigna a Pau (tarda) o espera.']);
+  if(PL.scen.urgent)a.push(['Entra OF-209 urgent','Passa davant de la resta; es veu quines ordres es desplacen.']);
+  const alt=p.res.flatMap(r=>r.ops.filter(o=>o.alt&&!o.unplanned));
+  if(alt.length)a.push([alt.length+' operacions en màquina alternativa',alt.slice(0,3).map(o=>o.job+' '+o.op.name+' → '+mname(o.mid)).join(' · ')]);
+  const ext=p.res.flatMap(r=>r.ops.filter(o=>o.ext));
+  if(ext.length)a.push([ext.length+' operacions externes en curs de pla','Tractaments tèrmics: la data de tornada del proveïdor condiciona el rectificat posterior.']);
+  if(!a.length)a.push(['Cap conflicte','Pla sense avaries, absències ni urgències.']);
+  return a.map(x=>`<div class="event"><span class="dot"></span><div><b>${esc(x[0])}</b><p>${esc(x[1])}</p></div></div>`).join('');
+}
+window.plSet=(k)=>{PL.scen[k]=!PL.scen[k];save();render()};
+window.plView=v=>{PL.view=v;save();render()};
+window.plReset=()=>{PL=dflt();save();render();toast('Dades de mostra recuperades.')};
+window.plClearPins=()=>{PL.pins={};save();render()};
+window.plOp=(jid,i)=>{
+  const p=plan(PL.jobs,PL.scen,PL.pins);const r=p.res.find(x=>x.job.id===jid);const o=r.ops[i];
+  if(o.unplanned)return;
+  const key=jid+':'+i;
+  const ms=o.ext?'':[o.op.m,...o.op.alts].map(m=>`<button class="btn small ${o.mid===m?'':'secondary'}" onclick="plPin('${key}','${m===o.op.m?'':m}')">${mname(m)}${m===o.op.m?' (per defecte)':' (alternativa, +20%)'}</button>`).join(' ');
+  const who=o.ext?'Proveïdor: '+o.op.sup+' · '+o.op.days+' jornades':'Treballadors: '+[...new Set(o.who)].join(', ');
+  modal(jid+' · '+o.op.name,`<p class="sub" style="margin-bottom:12px">${esc(r.job.prod)} · ${r.job.qty} unitats</p><div class="table-wrap"><table class="pl-tbl"><tbody><tr><td>Màquina</td><td><b>${mname(o.mid)}</b>${o.alt?' '+pill('alternativa','amber'):''}</td></tr><tr><td>Inici</td><td>${lbl(o.hrs[0])}</td></tr><tr><td>Final</td><td>${lblEnd(o.hrs[o.hrs.length-1]+1)}</td></tr><tr><td>Durada</td><td>${o.hrs.length} h de calendari laboral</td></tr><tr><td>Qui</td><td>${esc(who)}</td></tr></tbody></table></div>${o.ext?'':`<h3 style="margin-top:16px">Forçar màquina i replanificar</h3><div class="actions" style="flex-wrap:wrap">${ms}</div>`}`);
+};
+window.plPin=(key,m)=>{if(m)PL.pins[key]=m;else delete PL.pins[key];save();closeModal();render();toast('Pla recalculat.')};
+const TPL=[['of','producte','quantitat','venciment (dia)','ordre','operacio','maquina_defecte','maquines_alternatives','hores','extern_dies','proveidor']];
+window.plExcel=()=>{
+  const rows=['of;producte;quantitat;venciment_dia;ordre;operacio;maquina_defecte;maquines_alternatives;hores;extern_dies;proveidor'];
+  PL.jobs.forEach(j=>j.ops.forEach((o,i)=>rows.push([j.id,j.prod,j.qty,j.due,i+1,o.name,o.m,(o.alts||[]).join('|'),o.h||'',o.days||'',o.sup||''].join(';'))));
+  const csv=rows.join('\n');
+  modal('Dades d’entrada: Excel',`<p class="sub" style="margin-bottom:10px">El planificador llegeix les mateixes dades que ara teniu a l’Excel, en quatre fulls. Aquesta maqueta accepta el full de feines en CSV; amb el vostre Excel real es llegiria directament.</p>
+  <table class="pl-xl"><tr><th>Full</th><th>Què conté</th></tr>
+  <tr><td><b>Feines</b></td><td>Ordre, producte, venciment, i per cada operació: ordre de fabricació, hores, si és interna o externa (proveïdor i jornades)</td></tr>
+  <tr><td><b>Màquines</b></td><td>Màquina per defecte i alternatives de cada feina, avaries puntuals (inici i final)</td></tr>
+  <tr><td><b>Treballadors</b></td><td>Qui és, en quines màquines pot treballar, torn i absències</td></tr>
+  <tr><td><b>Calendaris</b></td><td>Dies laborables, festius, torns i hores per torn</td></tr></table>
+  <div class="actions" style="flex-wrap:wrap"><button class="btn small" onclick="plDown()">Descarregar full Feines (CSV)</button><label class="btn small secondary" style="cursor:pointer">Carregar CSV de feines<input type="file" accept=".csv,text/csv" style="display:none" onchange="plImport(this)"></label></div>
+  <textarea id="plcsv" hidden>${esc(csv)}</textarea>`);
+};
+window.plDown=()=>{const b=new Blob([document.getElementById('plcsv').value],{type:'text/csv'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='feines-mostra.csv';a.click()};
+window.plImport=inp=>{
+  const f=inp.files[0];if(!f)return;const rd=new FileReader();
+  rd.onload=()=>{try{
+    const lines=String(rd.result).split(/\r?\n/).filter(x=>x.trim());const sep=lines[0].includes(';')?';':',';
+    const head=lines.shift().split(sep).map(x=>x.trim().toLowerCase());const ix=n=>head.indexOf(n);
+    ['of','producte','venciment_dia','operacio','maquina_defecte'].forEach(n=>{if(ix(n)<0)throw new Error('Falta la columna '+n)});
+    const map={};
+    lines.forEach(l=>{const c=l.split(sep);const id=c[ix('of')];if(!id)return;const j=map[id]=map[id]||{id,prod:c[ix('producte')],qty:+c[ix('quantitat')]||1,due:Math.min(11,Math.max(0,+c[ix('venciment_dia')]||5)),ops:[],_o:[]};
+      const m=(c[ix('maquina_defecte')]||'').trim().toUpperCase();const known=MACH.map(x=>x[0]);const days=+c[ix('extern_dies')]||0;
+      if(m==='EXT'||m==='EXTERN'||days>0){j._o.push([+c[ix('ordre')]||j._o.length+1,EXT(c[ix('operacio')],c[ix('proveidor')]||'Proveïdor extern',days||2)])}
+      else{if(!known.includes(m))throw new Error('Màquina desconeguda: '+m);const alts=(c[ix('maquines_alternatives')]||'').split('|').map(x=>x.trim().toUpperCase()).filter(x=>known.includes(x));j._o.push([+c[ix('ordre')]||j._o.length+1,OP(c[ix('operacio')],m,alts,+c[ix('hores')]||4)])}});
+    const jobs=Object.values(map).map(j=>{j.ops=j._o.sort((a,b)=>a[0]-b[0]).map(x=>x[1]);delete j._o;return j});
+    if(!jobs.length)throw new Error('Cap fila vàlida');
+    PL.jobs=jobs;PL.pins={};PL.src='csv';save();closeModal();render();toast(jobs.length+' ordres carregades des del CSV.');
+  }catch(e){toast('No s’ha pogut llegir el CSV: '+e.message)}};
+  rd.readAsText(f);
+};
+window.planner=function(){
+  css();
+  const p=plan(PL.jobs,PL.scen,PL.pins),b=baseline(),s=stat(p),sb=stat(b);
+  const sc=(k,t,d)=>`<button class="${PL.scen[k]?'on':''}" onclick="plSet('${k}')"><b>${PL.scen[k]?'✓ ':''}${t}</b><small>${d}</small></button>`;
+  const tabs=[['mach','Per màquina'],['work','Per treballador'],['job','Per ordre']].map(([v,t])=>`<button class="${PL.view===v?'on':''}" onclick="plView('${v}')">${t}</button>`).join('');
+  const pins=Object.keys(PL.pins).length;
+  return title('Planificació','Planificador de producció',
+   'Feines internes i externes amb el seu ordre, màquina per defecte i alternatives, avaries, treballadors i capacitats, i calendaris laborals. El pla es recalcula en canviar qualsevol dada.',
+   `<button class="btn secondary" onclick="plExcel()">Dades d’entrada (Excel)</button>${pins?`<button class="btn secondary" onclick="plClearPins()">Treure ${pins} màquina${pins>1?'es forçades':' forçada'}</button>`:''}`)
+  +`<div class="pl-cols">${metric('Ordres en termini',s.ok+s.tight,s.tight?s.tight+' amb marge de menys d’una jornada':'de '+p.res.length,s.late?'':'good')}${metric('Ordres en retard',s.late,s.late?'segons el pla actual':'cap amb el pla actual',s.late?'bad':'')}${metric('Ocupació de màquines',s.util+'%','mitjana sobre l’horitzó de 12 dies laborables')}${metric('En màquina alternativa',s.alt,'operacions que no van a la màquina per defecte')}</div>`
+  +card('Què passa si…','Activa un imprevist i mira com es replanifica tot el taller',`<div class="pl-scen">${sc('breakdown','Avaria de la Fresadora de dentat 1','Dimecres 9, tot el dia')}${sc('absence','Absència de Marta','Dijous 10, torn de matí')}${sc('urgent','Entra una ordre urgent','OF-209, venciment dijous 10')}</div>`)
+  +card('Pla de producció','Dl 7 – Dt 22 des · dos torns (06–14 i 14–22) · dimarts 8 festiu · clica una barra per veure-la o canviar-ne la màquina',ganttHTML(p)+`<div class="pl-key"><span><i class="pl-sw" style="background:#23654d"></i>Operació interna (un color per ordre)</span><span><i class="pl-sw ext" style="background:#3f7f9a;background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 4px,transparent 4px 8px)"></i>Operació externa (proveïdor)</span><span><i class="pl-sw" style="background:#fff;outline:2px solid #e0b24b;outline-offset:-2px"></i>Màquina alternativa</span><span><i class="pl-sw" style="background:repeating-linear-gradient(135deg,#b45643,#b45643 3px,#d98a79 3px,#d98a79 6px)"></i>Avaria</span><span><i class="pl-sw" style="border-left:2px dashed #b45643;width:0;height:12px"></i>Venciment (vista per ordre)</span></div>`,`<div class="pl-tabs">${tabs}</div>`)
+  +`<div class="grid equal" style="margin-top:18px">`+card('Impacte sobre les ordres','Comparat amb el pla base sense imprevistos',impact(p,b))+card('Avisos del planificador','Què ha canviat i per què',`<div class="card-body stack">${alerts(p)}</div>`)+`</div>`
+  +`<p class="sub" style="margin:14px 2px 0">Hipòtesis de la maqueta: una màquina alternativa triga un 20% més; una operació interna ocupa una màquina i un treballador qualificat a cada hora; les operacions externes no ocupen màquina pròpia. Dades i noms fictius; no hi ha cap connexió amb l’ERP ni amb el vostre Excel real.</p>`;
+};
+/* registre al menú */
+if(!modules.some(m=>m[0]==='planner'))modules.unshift(['planner','Planificador (Gantt)']);
+const prevRender=render;
+render=function(){
+  document.querySelector('.nav').innerHTML=modules.map(([id,name],i)=>`<button class="${page===id||(page==='detail'&&id==='orders')?'active':''}" ${page===id?'aria-current="page"':''} onclick="go('${id}')"><span>${String(i+1).padStart(2,'0')}</span>${name}</button>`).join('');
+  if(page==='planner'){$('#app').innerHTML=planner()+foot();return}
+  prevRender();
+  document.querySelector('.nav').innerHTML=modules.map(([id,name],i)=>`<button class="${page===id||(page==='detail'&&id==='orders')?'active':''}" onclick="go('${id}')"><span>${String(i+1).padStart(2,'0')}</span>${name}</button>`).join('');
+};
+try{const hs=location.hash;if(/scen=/.test(hs)){const v=hs.match(/scen=([a-z,]*)/)[1];PL.scen={breakdown:/bd/.test(v),absence:/ab/.test(v),urgent:/ur/.test(v)};}if(/view=(work|job)/.test(hs))PL.view=hs.match(/view=(work|job)/)[1]}catch(e){}
+page='planner';render();try{const hs=location.hash;if(/modal=excel/.test(hs))plExcel();const m=hs.match(/modal=op:(OF-\d+):(\d)/);if(m)plOp(m[1],+m[2])}catch(e){}
+
+})();
 </script></body></html>
